@@ -1,6 +1,6 @@
 # ThinkSync
 
-AI meeting intelligence platform. A read.ai clone with deeper analytics, 60+ LangGraph agents, JIRA/Linear/Slack/CRM automation, and Apple-grade landing-page motion design.
+AI meeting intelligence platform. A read.ai clone with deeper analytics, 60+ LangGraph agents, JIRA/Linear/Slack/CRM automation.
 
 ## Monorepo layout
 
