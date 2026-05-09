@@ -1,0 +1,50 @@
+import { z } from 'zod';
+
+export const IntegrationProvider = z.enum([
+  'jira',
+  'linear',
+  'github',
+  'slack',
+  'notion',
+  'confluence',
+  'salesforce',
+  'hubspot',
+  'google_workspace',
+  'microsoft_365',
+  'zoom',
+  'asana',
+  'clickup',
+  'trello',
+  'gitlab',
+  'bitbucket',
+  'pagerduty',
+  'zendesk',
+  'intercom',
+  'stripe',
+  'monday',
+  'airtable',
+  'figma',
+  'miro',
+  'dropbox',
+  'box',
+  'okta',
+  'onelogin',
+  'gong',
+  'chorus',
+]);
+export type IntegrationProvider = z.infer<typeof IntegrationProvider>;
+
+export const Integration = z.object({
+  id: z.string().uuid(),
+  orgId: z.string().uuid(),
+  provider: IntegrationProvider,
+  status: z.enum(['active', 'expired', 'disconnected', 'error']),
+  externalAccountId: z.string(),
+  externalAccountName: z.string(),
+  scopes: z.array(z.string()),
+  metadata: z.record(z.unknown()).default({}),
+  installedById: z.string().uuid(),
+  installedAt: z.string().datetime(),
+  lastSyncedAt: z.string().datetime().nullable(),
+});
+export type Integration = z.infer<typeof Integration>;

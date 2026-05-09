@@ -1,0 +1,147 @@
+# ThinkSync — Master Build Prompt for GitHub Copilot
+
+You are tasked with building **ThinkSync**, a fully-fledged, production-grade SaaS product that is a clone of [read.ai](https://read.ai) but materially better. ThinkSync ingests live audio/video from Google Meet, Microsoft Teams, and Zoom meetings via headless meeting bots, transcribes and analyzes the conversation in real time, produces rich post-meeting analytics (Read Score, Engagement, Sentiment, Charisma, Bias, Participation, Microphone/Camera off %, time-series engagement chart, chapters, highlights, key questions, action items), and then drives downstream automation through 60+ specialized LangGraph AI agents (JIRA ticket creation, Linear issues, Slack/Teams summaries, calendar follow-ups, CRM updates, email drafting, knowledge-base writes, OKR tracking, sales-call coaching, hiring-loop scoring, etc.).
+
+The repository is a monorepo with **separate `backend/` and `frontend/` folders** that already exist — use them. You may freely delete any pre-existing scaffolding inside them and create new top-level folders (`bot/`, `agents/`, `infra/`, `shared/`, `docs/`, etc.) as needed.
+
+You must use **AWS CLI and Terraform** to provision every cloud service this project depends on, and you must autofill every AWS-related environment variable from the outputs of those CLI/Terraform calls. For environment variables that the user must obtain themselves (third-party API keys, OAuth client secrets, etc.), produce a separate, exhaustively detailed `ENV_SETUP.md` walking the user through how to obtain each one — click by click.
+
+The product must be named **ThinkSync** everywhere (UI, package.json, Terraform tags, Cognito user pool name, S3 bucket prefix `thinksync-*`, etc.).
+
+The total codebase must exceed **100,000 lines of meaningful code** — no fluff, no padding with whitespace or trivial comments. Every line should serve a purpose.
+
+---
+
+## 1. High-level architecture
+
+Build the following services. Use AWS-native primitives wherever possible to maximize the number of integrated AWS services.
+
+### Frontend (`frontend/`)
+- Next.js 14 (App Router) + React 18 + TypeScript (strict).
+- TailwindCSS + shadcn/ui + Radix primitives.
+- **Framer Motion** for every animation. The landing page must feature scroll-driven, pinned, multi-stage animations comparable to Apple's AirPods / iPhone product pages — parallax hero, sticky video reveals, morphing 3D-feeling cards, magnetic cursor, smooth lenis scroll, gradient meshes, animated SVG paths, type-mask reveals, and section transitions where elements fluidly translate/scale/rotate as the user scrolls.
+- Custom fonts (variable Inter + a display font like Satoshi or Cal Sans loaded via `next/font`).
+- Heavy use of glassmorphism, soft 3D bubbles, animated gradient blobs (use `react-spring` + `@react-three/fiber` where helpful), bento-grid layouts, and fluid micro-interactions on every button/card.
+- Auth pages (login, signup, password reset) backed by AWS Cognito.
+- Dashboard with these routes/pages:
+  - `/meetings` (list of past meetings, filterable, searchable)
+  - `/meetings/[meetingId]/live` (real-time transcript + live agent suggestions)
+  - `/reports/[meetingId]` (the analytics report — clone every screen in the attached read.ai screenshots: Notes, Transcript, Deep Dive, Coaching, Highlights, Chapters, Key Questions with Accept/Reject, Action Items, Chapters & Topics with descriptions toggle, Participation %, Standings (Participant Score / Engagement / Sentiment / Charisma / Bias / Microphone Off / Camera Off), and the Read Score / Engagement / Sentiment time-series chart.)
+  - `/agents` (browse, configure, enable/disable each of the 60+ agents)
+  - `/integrations` (JIRA, Linear, Slack, GitHub, Notion, Salesforce, HubSpot, Google Workspace, Microsoft 365, etc.)
+  - `/analytics` (cross-meeting org-wide analytics)
+  - `/settings` (org, billing via Stripe, members, RBAC)
+- A public landing page (`/`) with the Apple-grade scroll animations described above.
+- WebSocket client that subscribes to live transcript and agent-suggestion streams.
+
+### Backend (`backend/`)
+- Node.js 20 + TypeScript (strict) + Express 4 (or Fastify) + Prisma ORM.
+- PostgreSQL on **Amazon RDS** (primary store: users, orgs, meetings, transcripts, agent_runs, integrations).
+- **Amazon DocumentDB** for transcript chunks and agent reasoning traces (large unstructured docs).
+- **Amazon ElastiCache (Redis)** for sessions, rate-limiting, BullMQ queues, and pub/sub for live transcript fan-out.
+- REST API + WebSocket server (`ws` or `socket.io`) for live updates.
+- Auth via AWS Cognito (JWT verification middleware).
+- Background workers for: post-meeting analytics, agent orchestration, integration syncs.
+- Use **Amazon SQS** for durable job queues and **Amazon Kinesis Data Streams** for real-time audio chunk fan-out from bots → transcribers → analyzers.
+- File storage on **Amazon S3** (raw recordings, processed clips, exported PDFs).
+- Email via **Amazon SES**, SMS/notifications via **Amazon SNS**.
+- Secrets via **AWS Secrets Manager** and **AWS Systems Manager Parameter Store**.
+- Observability: **Amazon CloudWatch** logs/metrics, **AWS X-Ray** tracing.
+
+### Bot service (`bot/`)
+- Headless meeting bot that joins Google Meet, Microsoft Teams, and Zoom meetings.
+- Architecture: a containerized **Puppeteer/Playwright + Chromium** worker (with virtual display via `xvfb`) running on **AWS ECS Fargate**, started on demand by an API call. The bot launches a real Chromium instance, navigates to the meeting URL, joins as a participant named "ThinkSync Notetaker", grants microphone/camera permissions to a virtual loopback device, and captures the tab's audio + video MediaStream via `getDisplayMedia` / browser extension. For Zoom, also support the official Zoom Meeting SDK as a fallback. For Teams, support both the web client path and the Microsoft Graph / Communications cloud API path. For Google Meet, use the web client path with a service-account-driven calendar invite.
+- The bot streams 16 kHz mono PCM audio chunks to Kinesis Data Streams, plus speaker-active events (parsed from the meeting UI's "speaking" indicator).
+- A separate transcription consumer reads Kinesis chunks and pipes them to **Amazon Transcribe Streaming** (with speaker diarization). Transcripts are republished to Redis pub/sub for the WebSocket fan-out and persisted to DocumentDB + S3.
+- After the meeting ends, a finalizer job runs the full analytics pipeline (chapters, highlights, key questions, action items, scores) using **Amazon Bedrock** (Claude / Llama / Titan models) and stores results in Postgres.
+
+### Agents service (`agents/`)
+- Python 3.11 + **LangGraph** + LangChain + Pydantic.
+- A registry of **at least 60 specialized agents**, each with: a name, description, JSON-schema input, JSON-schema output, a LangGraph state machine, and a list of tools it can call (HTTP, JIRA, Slack, Linear, GitHub, Notion, Gmail, Calendar, Salesforce, HubSpot, Confluence, Jenkins, PagerDuty, Zendesk, Intercom, Stripe, internal ThinkSync APIs, etc.).
+- Orchestrator graph that, given a finished meeting's analytics, decides which agents to fire and in what order (parallel where possible, sequential where dependencies exist), then writes results back to the backend.
+- Deployed as containers on ECS Fargate, scaled by SQS depth.
+- LLM calls go through **Amazon Bedrock** (with OpenAI/Anthropic API as optional fallback configured by env).
+
+### Infrastructure (`infra/`)
+- `infra/terraform/` — root module + sub-modules per service: `vpc`, `cognito`, `rds`, `documentdb`, `elasticache`, `s3`, `sqs`, `kinesis`, `ecs`, `lambda`, `cloudfront`, `bedrock`, `transcribe`, `secrets_manager`. Outputs every value the apps need.
+- `infra/scripts/` — bash + PowerShell scripts that wrap `aws` CLI calls to bootstrap the account (create remote tfstate bucket + DynamoDB lock table, request Bedrock model access, create initial IAM roles, push Docker images to ECR), then run `terraform apply`, then write the resulting outputs into a top-level `.env.aws` consumable by every service.
+- Use **AWS WAF + CloudFront** in front of the Next.js app and the API.
+- Use **Application Load Balancer** in front of ECS services.
+- Use **AWS Lambda** for: scheduled cron (EventBridge → Lambda for nightly analytics rollups), Cognito post-confirmation triggers, S3 event handlers (recording finalize → kick off pipeline).
+
+### Shared (`shared/`)
+- TypeScript types and constants reused by frontend and backend (zod schemas, agent enums, event topics).
+
+### Docs (`docs/`)
+- `ARCHITECTURE.md`, `RUNBOOK.md`, `ENV_SETUP.md`, `AGENTS.md` (catalogue of all 60+ agents).
+
+---
+
+## 2. Analytics parity with read.ai
+The report page must reproduce every section visible in the supplied screenshots:
+1. Header: meeting title, date, time range, platform icon (Teams/Zoom/Meet), participant chips, Download / Push to / Share buttons.
+2. Embedded video player area with locked Trailer / Highlights / Recording chips (gated behind plan).
+3. Tab strip: Notes · Transcript · Deep Dive · Coaching · Highlights · Chapters · search · copy · filter.
+4. Three sparkline KPIs at the top of Notes: Read Score, Engagement, Sentiment (each with a numeric value and a "GOOD/AVERAGE/POOR" tag, plus a small line chart).
+5. Summary block (collapsible "View less / View more").
+6. Action Items list (timestamp + sentence + "Ask Copilot" link).
+7. Key Questions with **Proposed answer** boxes and Accept / Reject buttons.
+8. Chapters & Topics with a "Descriptions" toggle, each chapter showing its timestamp, title, paragraph description, and a bullet list of sub-topics.
+9. Transcript view with Keywords chips, Speaker chips with talk-percentage, and the full diarized transcript grouped by chapter.
+10. Deep Dive: Participation bars per speaker + "N person absent" row, Standings panel (Participant Score, Engagement, Sentiment, Charisma, Bias, Microphone Off %, Camera Off %), and the multi-line time-series chart of Read Score / Engagement / Sentiment over the meeting duration.
+11. Highlights tab: chronological list of Key Question / Topic / Action Item items with "Jump to" affordances.
+12. Chapters tab: simple list of chapters with "Jump to" affordances.
+13. Right-hand "Ask Search Copilot" panel with suggested questions and a chat input.
+
+Every metric must be computed by a real pipeline (Bedrock-powered scoring + heuristics on diarized transcript + audio analysis), not faked.
+
+---
+
+## 3. Beat read.ai
+On top of parity, ship these differentiators:
+- **JIRA / Linear / GitHub task automation**: agents that read action items, draft tickets with proper acceptance criteria, assign reporters/assignees, set epics, and post back the issue link.
+- **Cross-meeting memory**: vector store on **Amazon OpenSearch Serverless** so agents can reference prior meetings.
+- **Live coaching overlay** during the meeting (via WebSocket) — talk-time nudges, filler-word counts, sentiment dips.
+- **Auto-CRM updates** (Salesforce/HubSpot) for sales calls.
+- **Auto-PR description generator** for engineering syncs.
+- **Compliance redaction**: PII scrubbing via Amazon Comprehend.
+- **Speaker-attributed knowledge graph** stored in Neptune (optional, behind a flag).
+
+---
+
+## 4. Naming, branding, env
+- Product name: **ThinkSync**.
+- Slug: `thinksync`.
+- All AWS resources tagged `Project=thinksync, Environment=dev|staging|prod`.
+- Buckets named `thinksync-<purpose>-<account-id>-<region>`.
+- A single root `.env.example` listing every variable. The Terraform/CLI scripts must populate `.env.aws` automatically; the user-supplied `ENV_SETUP.md` covers the rest (Stripe, OpenAI fallback, Slack app, JIRA OAuth, Linear, GitHub App, Notion, Salesforce, HubSpot, Google OAuth, Microsoft Graph, Zoom SDK, etc.).
+
+---
+
+## 5. Code volume requirement
+Generate **at least 100,000 lines of meaningful code** across the monorepo. To get there honestly:
+- 60+ fully implemented LangGraph agents (each ~500–1500 LOC of real logic, prompts, tool wrappers, tests).
+- A complete Prisma schema with 40+ models and migrations.
+- A complete REST API with controller/service/repository layers for every entity.
+- A complete Next.js frontend with every dashboard page, every report subview, every settings panel, every integration page.
+- Terraform modules for every AWS service used.
+- Comprehensive unit + integration test suites.
+- Seed data and fixtures.
+
+Do **not** pad with blank lines or trivial comments.
+
+---
+
+## 6. Execution protocol (read carefully)
+The user expects this to take many iterations. On every turn:
+1. Implement as much as you can without losing quality.
+2. Write a `PROGRESS.md` at the repo root listing **exactly** what was completed in this iteration and **exactly** what is queued next, in priority order.
+3. Keep `ENV_SETUP.md` up to date with new variables introduced.
+4. Stop. The user will reply `continue` and you resume from the top of the queue.
+5. Repeat until the entire spec is implemented and the codebase exceeds 100k LOC.
+
+Use the AWS CLI to discover/create resources whenever you need an AWS value, and write those values into `.env.aws` automatically. Never invent AWS ARNs or IDs.
+
+If a tool/credential is missing, write the exact command the user must run (or the exact UI clicks) into `ENV_SETUP.md` and continue with everything that does not depend on it.
+
+Begin now by deleting any stale scaffolding inside `frontend/` and `backend/`, then build the foundation: monorepo config, shared types, Prisma schema, Next.js skeleton with the landing page, Terraform skeleton, and the agent registry. Continue from there in subsequent turns.

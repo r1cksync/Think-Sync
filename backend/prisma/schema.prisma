@@ -1,0 +1,569 @@
+// Prisma schema for ThinkSync — PostgreSQL on Amazon RDS.
+// Heavy entities (large transcripts, agent traces) live in DocumentDB;
+// this schema is the relational source of truth for users, orgs,
+// meetings, analytics summaries, integrations, agent runs, and billing.
+
+generator client {
+  provider        = "prisma-client-js"
+  previewFeatures = ["postgresqlExtensions", "fullTextSearchPostgres"]
+}
+
+datasource db {
+  provider   = "postgresql"
+  url        = env("DATABASE_URL")
+  extensions = [pg_trgm, uuid_ossp(map: "uuid-ossp")]
+}
+
+// =========================================================== Identity
+
+model User {
+  id            String       @id @default(uuid()) @db.Uuid
+  cognitoSub    String       @unique
+  email         String       @unique
+  fullName      String
+  avatarUrl     String?
+  defaultOrgId  String?      @db.Uuid
+  locale        String       @default("en-US")
+  timezone      String       @default("UTC")
+  lastSeenAt    DateTime?
+  preferences   Json         @default("{}")
+  createdAt     DateTime     @default(now())
+  updatedAt     DateTime     @updatedAt
+  memberships   Membership[]
+  meetings      Meeting[]    @relation("MeetingOwner")
+  apiKeys       ApiKey[]
+  notifications Notification[]
+  notificationPreference NotificationPreference?
+
+  @@index([email])
+}
+
+model Organization {
+  id               String         @id @default(uuid()) @db.Uuid
+  name             String
+  slug             String         @unique
+  plan             PlanTier       @default(FREE)
+  stripeCustomerId String?        @unique
+  seatLimit        Int            @default(5)
+  domain           String?
+  brandColor       String?
+  logoUrl          String?
+  settings         Json           @default("{}")
+  createdAt        DateTime       @default(now())
+  updatedAt        DateTime       @updatedAt
+  memberships      Membership[]
+  meetings         Meeting[]
+  integrations     Integration[]
+  agentConfigs     AgentConfig[]
+  agentRuns        AgentRun[]
+  invoices         Invoice[]
+  webhooks         Webhook[]
+
+  @@index([slug])
+}
+
+enum PlanTier {
+  FREE
+  PRO
+  TEAM
+  ENTERPRISE
+}
+
+model Membership {
+  id        String       @id @default(uuid()) @db.Uuid
+  userId    String       @db.Uuid
+  orgId     String       @db.Uuid
+  role      Role         @default(MEMBER)
+  joinedAt  DateTime     @default(now())
+  user      User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  org       Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, orgId])
+  @@index([orgId])
+}
+
+enum Role {
+  OWNER
+  ADMIN
+  MEMBER
+  VIEWER
+}
+
+model Invite {
+  id         String    @id @default(uuid()) @db.Uuid
+  orgId      String    @db.Uuid
+  email      String
+  role       Role      @default(MEMBER)
+  token      String    @unique
+  invitedById String   @db.Uuid
+  acceptedAt DateTime?
+  expiresAt  DateTime
+  createdAt  DateTime  @default(now())
+
+  @@unique([orgId, email])
+  @@index([token])
+}
+
+model ApiKey {
+  id          String    @id @default(uuid()) @db.Uuid
+  userId      String    @db.Uuid
+  name        String
+  hash        String    @unique
+  scopes      String[]
+  lastUsedAt  DateTime?
+  revokedAt   DateTime?
+  createdAt   DateTime  @default(now())
+  user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+// =========================================================== Meetings
+
+model Meeting {
+  id                 String          @id @default(uuid()) @db.Uuid
+  orgId              String          @db.Uuid
+  ownerId            String          @db.Uuid
+  title              String
+  platform           Platform
+  externalMeetingId  String?
+  joinUrl            String?
+  status             MeetingStatus   @default(SCHEDULED)
+  scheduledStart     DateTime?
+  scheduledEnd       DateTime?
+  actualStart        DateTime?
+  actualEnd          DateTime?
+  durationSec        Int?
+  recordingS3Key     String?
+  language           String          @default("en-US")
+  tags               String[]
+  metadata           Json            @default("{}")
+  createdAt          DateTime        @default(now())
+  updatedAt          DateTime        @updatedAt
+
+  org                Organization    @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  owner              User            @relation("MeetingOwner", fields: [ownerId], references: [id])
+  participants       Participant[]
+  chapters           Chapter[]
+  highlights         Highlight[]
+  actionItems        ActionItem[]
+  keyQuestions       KeyQuestion[]
+  analytics          MeetingAnalytics?
+  timeSeries         AnalyticsPoint[]
+  standings          ParticipantStanding[]
+  agentRuns          AgentRun[]
+  bot                BotSession?
+
+  @@index([orgId, scheduledStart(sort: Desc)])
+  @@index([status])
+}
+
+enum Platform {
+  GOOGLE_MEET
+  MICROSOFT_TEAMS
+  ZOOM
+  WEBEX
+  OTHER
+}
+
+enum MeetingStatus {
+  SCHEDULED
+  BOT_DISPATCHING
+  BOT_JOINING
+  IN_PROGRESS
+  FINALIZING
+  COMPLETED
+  FAILED
+  CANCELLED
+}
+
+model Participant {
+  id           String   @id @default(uuid()) @db.Uuid
+  meetingId    String   @db.Uuid
+  externalId   String?
+  displayName  String
+  email        String?
+  isHost       Boolean  @default(false)
+  isInternal   Boolean  @default(true)
+  joinedAt     DateTime?
+  leftAt       DateTime?
+  talkSeconds  Int      @default(0)
+  micOffPct    Float    @default(0)
+  cameraOffPct Float    @default(0)
+
+  meeting      Meeting  @relation(fields: [meetingId], references: [id], onDelete: Cascade)
+
+  @@index([meetingId])
+}
+
+model Chapter {
+  id          String  @id @default(uuid()) @db.Uuid
+  meetingId   String  @db.Uuid
+  index       Int
+  startMs     Int
+  endMs       Int
+  title       String
+  description String
+  bullets     String[]
+  meeting     Meeting @relation(fields: [meetingId], references: [id], onDelete: Cascade)
+
+  @@unique([meetingId, index])
+}
+
+model Highlight {
+  id              String        @id @default(uuid()) @db.Uuid
+  meetingId       String        @db.Uuid
+  kind            HighlightKind
+  startMs         Int
+  text            String
+  proposedAnswer  String?
+  acceptedAt      DateTime?
+  rejectedAt      DateTime?
+  meeting         Meeting       @relation(fields: [meetingId], references: [id], onDelete: Cascade)
+
+  @@index([meetingId, startMs])
+}
+
+enum HighlightKind {
+  KEY_QUESTION
+  TOPIC
+  ACTION_ITEM
+  DECISION
+  RISK
+  KUDOS
+}
+
+model KeyQuestion {
+  id             String    @id @default(uuid()) @db.Uuid
+  meetingId      String    @db.Uuid
+  startMs        Int
+  question       String
+  proposedAnswer String?
+  acceptedAt     DateTime?
+  rejectedAt     DateTime?
+  meeting        Meeting   @relation(fields: [meetingId], references: [id], onDelete: Cascade)
+}
+
+model ActionItem {
+  id            String      @id @default(uuid()) @db.Uuid
+  meetingId     String      @db.Uuid
+  startMs       Int
+  text          String
+  ownerName     String?
+  ownerEmail    String?
+  dueDate       DateTime?
+  status        ActionStatus @default(OPEN)
+  externalLinks Json         @default("[]")
+  meeting       Meeting      @relation(fields: [meetingId], references: [id], onDelete: Cascade)
+
+  @@index([meetingId])
+}
+
+enum ActionStatus {
+  OPEN
+  IN_PROGRESS
+  DONE
+  DROPPED
+}
+
+// =========================================================== Analytics
+
+model MeetingAnalytics {
+  id                String   @id @default(uuid()) @db.Uuid
+  meetingId         String   @unique @db.Uuid
+  readScore         Int
+  readBand          String
+  engagement        Int
+  engagementBand    String
+  sentiment         Int
+  sentimentBand     String
+  summaryShort      String
+  summaryLong       String
+  keywords          String[]
+  topics            String[]
+  modelVersions     Json     @default("{}")
+  generatedAt       DateTime @default(now())
+  meeting           Meeting  @relation(fields: [meetingId], references: [id], onDelete: Cascade)
+}
+
+model AnalyticsPoint {
+  id          String  @id @default(uuid()) @db.Uuid
+  meetingId   String  @db.Uuid
+  tMs         Int
+  readScore   Float
+  engagement  Float
+  sentiment   Float
+  meeting     Meeting @relation(fields: [meetingId], references: [id], onDelete: Cascade)
+
+  @@index([meetingId, tMs])
+}
+
+model ParticipantStanding {
+  id               String  @id @default(uuid()) @db.Uuid
+  meetingId        String  @db.Uuid
+  participantId    String  @db.Uuid
+  displayName      String
+  participantScore Float
+  engagement       Float
+  sentiment        Float
+  charisma         Float
+  bias             Float
+  micOffPct        Float
+  cameraOffPct     Float
+  talkSharePct     Float
+  meeting          Meeting @relation(fields: [meetingId], references: [id], onDelete: Cascade)
+
+  @@unique([meetingId, participantId])
+}
+
+// =========================================================== Bot
+
+model BotSession {
+  id           String        @id @default(uuid()) @db.Uuid
+  meetingId    String        @unique @db.Uuid
+  ecsTaskArn   String?
+  status       BotStatus     @default(PENDING)
+  joinAttempts Int           @default(0)
+  lastError    String?
+  startedAt    DateTime?
+  endedAt      DateTime?
+  metrics      Json          @default("{}")
+  meeting      Meeting       @relation(fields: [meetingId], references: [id], onDelete: Cascade)
+}
+
+enum BotStatus {
+  PENDING
+  DISPATCHED
+  JOINING
+  IN_CALL
+  LEAVING
+  ENDED
+  FAILED
+}
+
+// =========================================================== Integrations
+
+model Integration {
+  id                  String              @id @default(uuid()) @db.Uuid
+  orgId               String              @db.Uuid
+  provider            IntegrationProvider
+  status              IntegrationStatus   @default(ACTIVE)
+  externalAccountId   String
+  externalAccountName String
+  scopes              String[]
+  encryptedAccessToken  String
+  encryptedRefreshToken String?
+  expiresAt           DateTime?
+  metadata            Json                @default("{}")
+  installedById       String              @db.Uuid
+  installedAt         DateTime            @default(now())
+  lastSyncedAt        DateTime?
+  org                 Organization        @relation(fields: [orgId], references: [id], onDelete: Cascade)
+
+  @@unique([orgId, provider, externalAccountId])
+}
+
+enum IntegrationProvider {
+  JIRA
+  LINEAR
+  GITHUB
+  SLACK
+  NOTION
+  CONFLUENCE
+  SALESFORCE
+  HUBSPOT
+  GOOGLE_WORKSPACE
+  MICROSOFT_365
+  ZOOM
+  ASANA
+  CLICKUP
+  TRELLO
+  GITLAB
+  BITBUCKET
+  PAGERDUTY
+  ZENDESK
+  INTERCOM
+  STRIPE
+  MONDAY
+  AIRTABLE
+  FIGMA
+  MIRO
+  DROPBOX
+  BOX
+  OKTA
+  ONELOGIN
+  GONG
+  CHORUS
+}
+
+enum IntegrationStatus {
+  ACTIVE
+  EXPIRED
+  DISCONNECTED
+  ERROR
+}
+
+// =========================================================== Agents
+
+model AgentConfig {
+  id           String       @id @default(uuid()) @db.Uuid
+  orgId        String       @db.Uuid
+  agentSlug    String
+  enabled      Boolean      @default(false)
+  config       Json         @default("{}")
+  triggers     String[]
+  createdAt    DateTime     @default(now())
+  updatedAt    DateTime     @updatedAt
+  org          Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+
+  @@unique([orgId, agentSlug])
+}
+
+model AgentRun {
+  id            String         @id @default(uuid()) @db.Uuid
+  orgId         String         @db.Uuid
+  meetingId     String?        @db.Uuid
+  agentSlug     String
+  status        AgentRunStatus @default(QUEUED)
+  trigger       String
+  input         Json
+  output        Json?
+  errorMessage  String?
+  costUsd       Float          @default(0)
+  tokensIn      Int            @default(0)
+  tokensOut     Int            @default(0)
+  startedAt     DateTime       @default(now())
+  finishedAt    DateTime?
+  org           Organization   @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  meeting       Meeting?       @relation(fields: [meetingId], references: [id], onDelete: SetNull)
+
+  @@index([orgId, startedAt(sort: Desc)])
+  @@index([meetingId])
+  @@index([agentSlug, status])
+}
+
+enum AgentRunStatus {
+  QUEUED
+  RUNNING
+  AWAITING_HUMAN
+  SUCCEEDED
+  FAILED
+  CANCELLED
+}
+
+// =========================================================== Billing
+
+model Invoice {
+  id             String       @id @default(uuid()) @db.Uuid
+  orgId          String       @db.Uuid
+  stripeInvoiceId String      @unique
+  amountCents    Int
+  currency       String       @default("usd")
+  status         String
+  periodStart    DateTime
+  periodEnd      DateTime
+  hostedInvoiceUrl String?
+  createdAt      DateTime     @default(now())
+  org            Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+}
+
+model Webhook {
+  id        String       @id @default(uuid()) @db.Uuid
+  orgId     String       @db.Uuid
+  url       String
+  secret    String
+  events    String[]
+  active    Boolean      @default(true)
+  createdAt DateTime     @default(now())
+  org       Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  deliveries WebhookDelivery[]
+}
+
+model WebhookDelivery {
+  id           String   @id @default(uuid()) @db.Uuid
+  webhookId    String   @db.Uuid
+  event        String
+  payload      Json
+  statusCode   Int?
+  responseBody String?
+  attempt      Int      @default(0)
+  nextRetryAt  DateTime?
+  succeededAt  DateTime?
+  failedAt     DateTime?
+  createdAt    DateTime @default(now())
+  webhook      Webhook  @relation(fields: [webhookId], references: [id], onDelete: Cascade)
+
+  @@index([webhookId, createdAt(sort: Desc)])
+  @@index([nextRetryAt])
+}
+
+model Notification {
+  id        String   @id @default(uuid()) @db.Uuid
+  orgId     String   @db.Uuid
+  userId    String   @db.Uuid
+  kind      String
+  title     String
+  body      String
+  url       String?
+  readAt    DateTime?
+  createdAt DateTime @default(now())
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([orgId, userId, createdAt(sort: Desc)])
+  @@index([userId, readAt])
+}
+
+model Comment {
+  id            String   @id @default(uuid()) @db.Uuid
+  orgId         String   @db.Uuid
+  meetingId     String   @db.Uuid
+  authorId      String   @db.Uuid
+  parentId      String?  @db.Uuid
+  body          String
+  anchorMs      Int?
+  resolvedAt    DateTime?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+  parent        Comment? @relation("CommentThread", fields: [parentId], references: [id], onDelete: SetNull)
+  replies       Comment[] @relation("CommentThread")
+
+  @@index([meetingId, createdAt])
+  @@index([orgId, createdAt(sort: Desc)])
+}
+
+model ShareLink {
+  id          String   @id @default(uuid()) @db.Uuid
+  orgId       String   @db.Uuid
+  meetingId   String   @db.Uuid
+  token       String   @unique
+  createdById String   @db.Uuid
+  expiresAt   DateTime?
+  passwordHash String?
+  allowChat   Boolean  @default(false)
+  viewCount   Int      @default(0)
+  revokedAt   DateTime?
+  createdAt   DateTime @default(now())
+
+  @@index([meetingId])
+  @@index([orgId])
+}
+
+model NotificationPreference {
+  userId             String  @id @db.Uuid
+  emailRecap         Boolean @default(true)
+  emailFollowups     Boolean @default(true)
+  emailWeeklyDigest  Boolean @default(true)
+  inAppMentions      Boolean @default(true)
+  inAppAgentResults  Boolean @default(true)
+  user               User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model AuditLog {
+  id        String   @id @default(uuid()) @db.Uuid
+  orgId     String   @db.Uuid
+  actorId   String?  @db.Uuid
+  action    String
+  target    String
+  metadata  Json     @default("{}")
+  createdAt DateTime @default(now())
+
+  @@index([orgId, createdAt(sort: Desc)])
+}

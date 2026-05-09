@@ -1,0 +1,32 @@
+{
+  "name": "@thinksync/bot",
+  "version": "0.1.0",
+  "private": true,
+  "main": "dist/core/index.js",
+  "scripts": {
+    "dev": "tsx watch src/core/index.ts",
+    "build": "tsc -p tsconfig.json",
+    "start": "node dist/core/index.js",
+    "lint": "eslint src --ext .ts"
+  },
+  "dependencies": {
+    "@aws-sdk/client-kinesis": "^3.600.0",
+    "@aws-sdk/client-s3": "^3.600.0",
+    "@aws-sdk/client-sqs": "^3.600.0",
+    "@thinksync/shared": "*",
+    "ffmpeg-static": "^5.2.0",
+    "ioredis": "^5.4.1",
+    "pino": "^9.2.0",
+    "playwright": "^1.45.0",
+    "uuid": "^9.0.1",
+    "ws": "^8.17.1",
+    "zod": "^3.23.8"
+  },
+  "devDependencies": {
+    "@types/node": "^20.14.2",
+    "@types/uuid": "^9.0.8",
+    "@types/ws": "^8.5.10",
+    "tsx": "^4.15.0",
+    "typescript": "^5.4.5"
+  }
+}

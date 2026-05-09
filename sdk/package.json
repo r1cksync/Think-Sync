@@ -1,0 +1,21 @@
+{
+  "name": "@thinksync/sdk",
+  "version": "0.1.0",
+  "description": "Official TypeScript / JavaScript SDK for the ThinkSync v1 API.",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "files": ["dist", "README.md"],
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "lint": "echo 'no lint configured'",
+    "test": "vitest run"
+  },
+  "keywords": ["thinksync", "meeting", "ai", "transcription", "sdk"],
+  "license": "Apache-2.0",
+  "engines": { "node": ">=18" },
+  "devDependencies": {
+    "typescript": "^5.4.5",
+    "vitest": "^1.6.0",
+    "@types/node": "^20.12.7"
+  }
+}

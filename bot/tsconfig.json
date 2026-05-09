@@ -1,0 +1,16 @@
+{
+  "extends": "../tsconfig.base.json",
+  "compilerOptions": {
+    "outDir": "dist",
+    "rootDir": "src",
+    "module": "commonjs",
+    "target": "ES2022",
+    "moduleResolution": "node",
+    "esModuleInterop": true,
+    "paths": {
+      "@thinksync/shared": ["../shared/src/index.ts"],
+      "@thinksync/shared/*": ["../shared/src/*"]
+    }
+  },
+  "include": ["src/**/*"]
+}

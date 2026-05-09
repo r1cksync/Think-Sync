@@ -1,0 +1,79 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  :root {
+    --background: 240 20% 98%;
+    --foreground: 240 50% 4%;
+    --card: 0 0% 100%;
+    --card-foreground: 240 50% 4%;
+    --popover: 0 0% 100%;
+    --popover-foreground: 240 50% 4%;
+    --primary: 263 87% 65%;
+    --primary-foreground: 0 0% 100%;
+    --secondary: 240 5% 96%;
+    --secondary-foreground: 240 50% 12%;
+    --muted: 240 5% 96%;
+    --muted-foreground: 240 4% 46%;
+    --accent: 195 90% 60%;
+    --accent-foreground: 240 50% 8%;
+    --destructive: 0 84% 60%;
+    --destructive-foreground: 0 0% 98%;
+    --border: 240 6% 90%;
+    --input: 240 6% 90%;
+    --ring: 263 87% 65%;
+    --radius: 0.875rem;
+  }
+  .dark {
+    --background: 240 30% 4%;
+    --foreground: 240 10% 98%;
+    --card: 240 25% 7%;
+    --card-foreground: 240 10% 98%;
+    --popover: 240 25% 7%;
+    --popover-foreground: 240 10% 98%;
+    --primary: 263 87% 70%;
+    --primary-foreground: 240 50% 4%;
+    --secondary: 240 15% 12%;
+    --secondary-foreground: 240 10% 98%;
+    --muted: 240 15% 12%;
+    --muted-foreground: 240 5% 65%;
+    --accent: 195 90% 65%;
+    --accent-foreground: 240 50% 4%;
+    --destructive: 0 70% 50%;
+    --destructive-foreground: 240 10% 98%;
+    --border: 240 15% 14%;
+    --input: 240 15% 14%;
+    --ring: 263 87% 70%;
+  }
+  * { @apply border-border; }
+  html, body { @apply bg-background text-foreground antialiased; font-feature-settings: "ss01", "cv11"; }
+  ::selection { background: hsl(var(--primary) / 0.35); }
+}
+
+@layer components {
+  .glass {
+    @apply backdrop-blur-xl bg-white/60 dark:bg-white/5 border border-white/20 dark:border-white/10 shadow-[0_8px_32px_rgba(31,38,135,0.12)];
+  }
+  .glass-strong {
+    @apply backdrop-blur-2xl bg-white/80 dark:bg-black/40 border border-white/30 dark:border-white/10;
+  }
+  .gradient-text {
+    @apply bg-clip-text text-transparent bg-gradient-to-r from-thinksync-violet via-thinksync-azure to-thinksync-aqua;
+  }
+  .mesh-bg {
+    @apply bg-mesh-gradient bg-[length:200%_200%] animate-gradient-x;
+  }
+  .button-magnetic {
+    @apply relative inline-flex items-center justify-center overflow-hidden rounded-full px-8 py-4 font-medium transition-all hover:scale-[1.03] active:scale-[0.98];
+  }
+  .scrollbar-hide::-webkit-scrollbar { display: none; }
+  .scrollbar-hide { -ms-overflow-style: none; scrollbar-width: none; }
+}
+
+@layer utilities {
+  .text-balance { text-wrap: balance; }
+  .perspective-1000 { perspective: 1000px; }
+  .preserve-3d { transform-style: preserve-3d; }
+  .backface-hidden { backface-visibility: hidden; }
+}

@@ -1,0 +1,52 @@
+name: ci
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  node:
+    name: Node lint + typecheck + build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+      - run: npm ci
+      - run: npm run build --workspace @thinksync/shared
+      - run: npm run type-check --workspace @thinksync/backend
+      - run: npm run type-check --workspace @thinksync/frontend
+      - run: npm run lint --workspace @thinksync/frontend
+      - run: npm run build --workspace @thinksync/backend
+      - run: npm run build --workspace @thinksync/frontend
+
+  python:
+    name: Python agents
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          cache: pip
+      - working-directory: agents
+        run: |
+          pip install -e ".[dev]"
+          ruff check src tests
+          pytest -q
+
+  terraform:
+    name: Terraform fmt + validate
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: hashicorp/setup-terraform@v3
+        with: { terraform_version: 1.8.0 }
+      - working-directory: infra/terraform
+        run: |
+          terraform fmt -check -recursive
+          terraform init -backend=false
+          terraform validate

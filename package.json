@@ -1,0 +1,37 @@
+{
+  "name": "thinksync",
+  "version": "0.1.0",
+  "private": true,
+  "description": "ThinkSync — AI meeting intelligence platform (read.ai clone, supercharged).",
+  "workspaces": [
+    "frontend",
+    "backend",
+    "bot",
+    "shared",
+    "sdk"
+  ],
+  "scripts": {
+    "dev": "concurrently -n FE,BE,BOT -c blue,green,magenta \"npm:dev:frontend\" \"npm:dev:backend\" \"npm:dev:bot\"",
+    "dev:frontend": "npm --workspace frontend run dev",
+    "dev:backend": "npm --workspace backend run dev",
+    "dev:bot": "npm --workspace bot run dev",
+    "build": "npm --workspace shared run build && npm --workspace backend run build && npm --workspace frontend run build && npm --workspace bot run build",
+    "lint": "npm --workspaces --if-present run lint",
+    "test": "npm --workspaces --if-present run test",
+    "tf:init": "cd infra/terraform && terraform init",
+    "tf:plan": "cd infra/terraform && terraform plan",
+    "tf:apply": "cd infra/terraform && terraform apply -auto-approve",
+    "aws:bootstrap": "pwsh -File infra/scripts/bootstrap.ps1",
+    "aws:env": "pwsh -File infra/scripts/write-env.ps1"
+  },
+  "devDependencies": {
+    "concurrently": "^8.2.2",
+    "typescript": "^5.4.5",
+    "prettier": "^3.2.5",
+    "eslint": "^8.57.0"
+  },
+  "engines": {
+    "node": ">=20.0.0",
+    "npm": ">=10.0.0"
+  }
+}
